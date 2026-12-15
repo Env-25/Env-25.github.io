@@ -5,6 +5,13 @@ import "../../styles/hackathon.css";
 // Snapshot refreshed every ~6h by the sync workflow (read at build, not per page load).
 import spots from "../../data/hackathon-spots.json";
 
+const sponsors = [
+  { name: "McKinsey & Company", logo: "/hackathon/sponsors/mckinsey.png" },
+  { name: "Indomie", logo: "/hackathon/sponsors/indomie.png" },
+  { name: "Steve's Poké Bar", logo: "/hackathon/sponsors/steves-poke-bar.png" },
+  { name: "Little Spoon", logo: "/hackathon/sponsors/little-spoon.png" },
+];
+
 ---
 <BaseLayout title="CHBE Hackathon — UBC CHBE">
   <section class="auth-hero">
@@ -183,6 +190,22 @@ import spots from "../../data/hackathon-spots.json";
           You'll be asked to sign in before you can register.
         </p>
       </div>
+    </div>
+
+    <!-- Sponsors -->
+    <div class="hack-sponsors">
+      <div class="hack-widget-head">
+        <span class="hack-track-eyebrow">Thank you</span>
+        <h2 class="hack-widget-title">Our sponsors</h2>
+        <p class="hack-sponsors-sub">Thank you to our sponsors for allowing us to host this event.</p>
+      </div>
+      <ul class="hack-sponsor-grid">
+        {sponsors.map((s) => (
+          <li class="hack-sponsor">
+            <img src={s.logo} alt={s.name} loading="lazy" />
+          </li>
+        ))}
+      </ul>
     </div>
   </section>
 </BaseLayout>

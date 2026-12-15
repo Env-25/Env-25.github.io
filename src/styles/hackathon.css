@@ -137,6 +137,49 @@
   text-decoration: none;
 }
 
+/* ── Sponsors ── */
+.hack-sponsors {
+  max-width: 900px;
+  margin: 3.5rem auto 0;
+}
+.hack-sponsors-sub {
+  font-family: "Telegraf", sans-serif;
+  font-size: 0.95rem;
+  line-height: 1.6;
+  color: rgba(58, 75, 74, 0.72);
+  margin-top: 0.5rem;
+}
+.hack-sponsor-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1rem;
+}
+.hack-sponsor {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 150px;
+  padding: 1.1rem;
+  background: #fff;
+  border: 1.5px solid rgba(58, 75, 74, 0.15);
+}
+.hack-sponsor img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+@media (max-width: 720px) {
+  .hack-sponsor-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .hack-sponsor {
+    height: 120px;
+  }
+}
+
 /* ── Prize + perk widgets ── */
 .hack-widgets {
   max-width: 900px;
