@@ -252,7 +252,11 @@ async function sendRegistrationEmails(recipients) {
   }
   await Promise.all(
     recipients
-      .filter((r) => looksLikeEmail(r?.email) && Number.isFinite(Number(r.participantId)))
+      .filter(
+        (r) =>
+          looksLikeEmail(r?.email) &&
+          (r.waitlisted === true || Number.isFinite(Number(r.participantId)))
+      )
       .map(async (r) => {
         const participantId = Number(r.participantId);
         const waitlisted = r.waitlisted === true;
@@ -540,8 +544,9 @@ async function handleRegisterFirstYear(event, user) {
   const waitlisted = !(await hasRoom("first", 2));
 
   // Reserve two consecutive first-year IDs (e.g. 2001 + 2002 = same pair).
-  const leadId = await allocateParticipantIds("first", 2);
-  const partnerId = leadId + 1;
+  // Waitlisted pairs get no IDs; they're assigned when an admin moves them to registered.
+  const leadId = waitlisted ? undefined : await allocateParticipantIds("first", 2);
+  const partnerId = waitlisted ? undefined : leadId + 1;
   const now = new Date().toISOString();
 
   const leadItem = {
@@ -666,7 +671,8 @@ async function handleRegisterUpperYear(event, user) {
   if (existing) return alreadyRegistered(existing);
 
   const waitlisted = !(await hasRoom(poolFor("upper-year", academicYear), 1));
-  const participantId = await allocateParticipantIds("upper", 1);
+  // Waitlisted signups get no ID until an admin moves them to registered.
+  const participantId = waitlisted ? undefined : await allocateParticipantIds("upper", 1);
   const now = new Date().toISOString();
 
   const item = {

@@ -20,7 +20,7 @@ import "../../styles/admin.css";
     orderStatusLabel,
   } from "../../utils/order-status";
 
-  type Workspace = "lockers" | "merch" | "notifications" | "members" | "events" | "resources" | "orders" | "locker-management" | "hackathon" | "admin";
+  type Workspace = "lockers" | "merch" | "notifications" | "members" | "events" | "resources" | "orders" | "locker-management" | "hackathon" | "hackathon-waitlist" | "admin";
   type CsvRow = Record<string, string>;
   type ContentState = { workspace: Workspace; year?: string; headers: string[]; rows: CsvRow[]; caption?: string; originalInventory?: InventoryItem[] };
   type InventoryItem = { sku: string; kind: "locker" | "merch"; productId: string; label: string; name: string; color?: string; quantity: number };
@@ -81,6 +81,7 @@ import "../../styles/admin.css";
     { id: "events", label: "Events", group: "events" },
     { id: "resources", label: "Resources", group: "resources" },
     { id: "hackathon", label: "Hackathon", group: "hackathon" },
+    { id: "hackathon-waitlist", label: "Hackathon waitlist", group: "hackathon" },
     { id: "admin", label: "Admin", group: "admin" },
   ];
   const headers: Record<string, string[]> = {
@@ -272,10 +273,11 @@ import "../../styles/admin.css";
     if (workspace === "orders") return renderOrdersWorkspace();
     if (workspace === "locker-management") return renderLockerManagementWorkspace();
     if (workspace === "hackathon") return renderHackathonWorkspace();
+    if (workspace === "hackathon-waitlist") return renderHackathonWaitlistWorkspace();
     await loadContentWorkspace(workspace);
   }
 
-  async function loadContentWorkspace(workspace: Exclude<Workspace, "notifications" | "admin" | "orders" | "locker-management" | "hackathon">, year = "2026") {
+  async function loadContentWorkspace(workspace: Exclude<Workspace, "notifications" | "admin" | "orders" | "locker-management" | "hackathon" | "hackathon-waitlist">, year = "2026") {
     panel().innerHTML = `<p class="admin-status">Loading ${escape(workspace)}…</p>`;
     try {
       const data = await getAdmin<{ content: string; caption?: string }>({ action: "content", workspace, ...(workspace === "members" ? { year } : {}) });
@@ -972,6 +974,149 @@ import "../../styles/admin.css";
     await load();
   }
 
+  async function renderHackathonWaitlistWorkspace() {
+    state = null;
+    type Capacity = Record<"first" | "2nd" | "3rd" | "4th", number>;
+    type Entry = { members: HackathonParticipant[]; pool: keyof Capacity; createdAt: string };
+    let participants: HackathonParticipant[] = [];
+    let capacity: Capacity = { first: 40, "2nd": 20, "3rd": 20, "4th": 20 };
+    let note = "";
+    let noteIsError = false;
+
+    const poolOf = (row: HackathonParticipant): keyof Capacity => {
+      if (row.role === "first-year") return "first";
+      if (row.academicYear === "2nd" || row.academicYear === "3rd") return row.academicYear;
+      return "4th";
+    };
+    const poolLabel: Record<keyof Capacity, string> = { first: "First years", "2nd": "2nd year", "3rd": "3rd year", "4th": "4th year +" };
+    const yearText = (row: HackathonParticipant) => {
+      if (row.role === "first-year") return "1st year (pair)";
+      if (row.academicYear === "other") return row.academicYearOther || "Other";
+      return row.academicYear ? `${row.academicYear} year` : "—";
+    };
+
+    const registeredCounts = () => {
+      const counts: Capacity = { first: 0, "2nd": 0, "3rd": 0, "4th": 0 };
+      for (const row of participants) if (!row.waitlisted) counts[poolOf(row)] += 1;
+      return counts;
+    };
+
+    /** One entry per waitlisted person, or per first-year pair (both members waitlisted). */
+    const entries = (): Entry[] => {
+      const bySub = new Map(participants.map((row) => [row.userSub, row]));
+      const seen = new Set<string>();
+      const list: Entry[] = [];
+      for (const row of participants) {
+        if (!row.waitlisted || seen.has(row.userSub)) continue;
+        seen.add(row.userSub);
+        const mate = row.role === "first-year" && row.teammateSub ? bySub.get(row.teammateSub) : undefined;
+        const members = [row];
+        if (mate && mate.waitlisted && !seen.has(mate.userSub)) {
+          seen.add(mate.userSub);
+          if (mate.isTeamLead && !row.isTeamLead) members.unshift(mate);
+          else members.push(mate);
+        }
+        const createdAt = members.map((m) => String(m.createdAt || "")).sort()[0] || "";
+        list.push({ members, pool: poolOf(row), createdAt });
+      }
+      return list.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    };
+
+    const paint = () => {
+      const counts = registeredCounts();
+      const list = entries();
+      const summary = (Object.keys(poolLabel) as (keyof Capacity)[])
+        .map((pool) => {
+          const full = counts[pool] >= capacity[pool];
+          return `<span class="admin-capacity${full ? " admin-capacity--full" : ""}"><strong>${escape(poolLabel[pool])}</strong> ${counts[pool]} / ${capacity[pool]} registered</span>`;
+        })
+        .join("");
+      const body = list.length
+        ? list
+            .map((entry, index) => {
+              const pair = entry.members.length > 1;
+              const lines = (pick: (m: HackathonParticipant) => string) =>
+                entry.members.map((m) => escape(pick(m) || "—")).join("<br>");
+              return `<tr>
+            <td>${escape(formatOrderDate(entry.createdAt))}</td>
+            <td>${lines((m) => m.name || "")}</td>
+            <td>${entry.members.map((m) => (m.email ? `<a href="mailto:${escape(m.email)}">${escape(m.email)}</a>` : "—")).join("<br>")}</td>
+            <td>${lines((m) => m.studentNumber || "")}</td>
+            <td>${escape(yearText(entry.members[0]))}</td>
+            <td><button type="button" class="admin-button admin-button--small" data-move-waitlist="${index}">${pair ? "Move pair to registered" : "Move to registered"}</button></td>
+          </tr>`;
+            })
+            .join("")
+        : `<tr><td colspan="6">Nobody is on the waitlist.</td></tr>`;
+
+      panel().innerHTML = `
+        <h2>Hackathon waitlist</h2>
+        <p class="admin-panel__intro">People who signed up after their year was full, oldest signup first. Moving someone registers them, assigns a participant ID and emails them that they've been registered from the waitlist. First-year pairs move together.</p>
+        ${note ? message(note, noteIsError) : ""}
+        <div class="admin-capacity-row">${summary}</div>
+        <div class="admin-toolbar">
+          <p class="admin-status">${list.length} waitlisted signup(s)${list.some((e) => e.members.length > 1) ? " (pairs count as one)" : ""}.</p>
+          <div class="admin-row-actions"><button type="button" class="admin-secondary" id="reloadWaitlist">Reload</button></div>
+        </div>
+        <div class="admin-table-wrap">
+          <table class="admin-table admin-orders-table">
+            <thead><tr><th>Signed up</th><th>Name</th><th>Email</th><th>Student #</th><th>Year</th><th></th></tr></thead>
+            <tbody>${body}</tbody>
+          </table>
+        </div>`;
+
+      document.getElementById("reloadWaitlist")?.addEventListener("click", () => void load());
+      panel().querySelectorAll<HTMLButtonElement>("[data-move-waitlist]").forEach((button) => {
+        button.addEventListener("click", async () => {
+          const entry = list[Number(button.dataset.moveWaitlist)];
+          if (!entry) return;
+          const who = entry.members.map((m) => m.name || m.email || "participant").join(" and ");
+          const seats = entry.members.length;
+          const full = counts[entry.pool] + seats > capacity[entry.pool];
+          const warning = full
+            ? `\n\nHeads up: ${poolLabel[entry.pool]} has ${counts[entry.pool]} / ${capacity[entry.pool]} registered, so this goes over the limit.`
+            : "";
+          if (!window.confirm(`Move ${who} to registered? This assigns participant ID${seats > 1 ? "s" : ""} and emails ${seats > 1 ? "them both" : "them"}.${warning}`)) return;
+          button.disabled = true;
+          try {
+            const res = await postAdmin<{ emailed: boolean; moved: { userSub: string; participantId: number; name?: string; email?: string }[] }>({
+              action: "moveHackathonWaitlist",
+              userSub: entry.members[0].userSub,
+            });
+            for (const moved of res.moved || []) {
+              participants = participants.map((row) =>
+                row.userSub === moved.userSub ? { ...row, waitlisted: false, participantId: moved.participantId } : row
+              );
+            }
+            const ids = (res.moved || []).map((m) => `${m.name || m.email} → #${m.participantId}`).join(", ");
+            note = `Registered ${ids}.${res.emailed ? " Email sent." : " The email could not be queued; please let them know."}`;
+            noteIsError = !res.emailed;
+            paint();
+          } catch (error) {
+            note = error instanceof Error ? error.message : "Could not move this signup.";
+            noteIsError = true;
+            paint();
+          }
+        });
+      });
+    };
+
+    const load = async () => {
+      panel().innerHTML = `<p class="admin-status">Loading the hackathon waitlist…</p>`;
+      try {
+        const response = await getAdmin<{ participants: HackathonParticipant[]; capacity?: Capacity }>({ action: "hackathon" });
+        participants = response.participants || [];
+        if (response.capacity) capacity = response.capacity;
+        note = "";
+        paint();
+      } catch (error) {
+        panel().innerHTML = message(error instanceof Error ? error.message : "Could not load the waitlist.", true);
+      }
+    };
+
+    await load();
+  }
+
   async function renderHackathonWorkspace() {
     state = null;
     panel().innerHTML = `<p class="admin-status">Loading hackathon participants…</p>`;
@@ -1059,7 +1204,6 @@ import "../../styles/admin.css";
         <h3>Edit participant</h3>
         <p class="admin-modal__copy">${escape(row.email || row.name || row.userSub)}</p>
         <div class="admin-fields">
-          <div class="admin-field"><label for="hkStatus">Status</label><select id="hkStatus"><option value="registered"${row.waitlisted ? "" : " selected"}>Registered</option><option value="waitlist"${row.waitlisted ? " selected" : ""}>Waitlist</option></select></div>
           ${field("hkParticipantId", "Participant ID", String(row.participantId ?? ""), { type: "number" })}
           ${field("hkRole", "Role (first-year / upper-year)", row.role || "")}
           ${field("hkName", "Name", row.name || "")}
@@ -1087,7 +1231,6 @@ import "../../styles/admin.css";
             action: "updateHackathonParticipant",
             userSub: row.userSub,
             updates: {
-              waitlisted: valueOf("hkStatus") === "waitlist",
               participantId: valueOf("hkParticipantId"),
               role: valueOf("hkRole"),
               name: valueOf("hkName"),
@@ -1154,7 +1297,7 @@ import "../../styles/admin.css";
 
       panel().innerHTML = `
         <h2>Hackathon</h2>
-        <p class="admin-panel__intro">Registered hackathon participants from the live database. Edit details or remove a signup if needed. Waitlisted signups are marked; set Status to Registered to give them a spot (they don't get hackathon announcements while waitlisted).</p>
+        <p class="admin-panel__intro">Registered hackathon participants from the live database. Edit details or remove a signup if needed. Waitlisted signups are marked here; use the Hackathon waitlist page to move them to registered.</p>
         ${note ? message(note) : ""}
         <div class="admin-toolbar">
           <input class="admin-search" id="hackathonSearch" placeholder="Search name, email, participant ID…" value="${escape(query)}">

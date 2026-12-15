@@ -43,6 +43,23 @@ const HACKATHON_COUNTER_KEYS = new Set([
   "__ID_COUNTER_FIRST__",
   "__TEAM_COUNTER__", // legacy counter from earlier signup schema
 ]);
+/** Participant-ID counters and starting IDs (must match the chbe-hackathon Lambda). */
+const HACKATHON_COUNTER_UPPER = "__ID_COUNTER_UPPER__";
+const HACKATHON_COUNTER_FIRST = "__ID_COUNTER_FIRST__";
+const HACKATHON_ID_UPPER_START = 1001;
+const HACKATHON_ID_FIRST_START = 2001;
+/** Capacity per pool (individual people) — same env names/defaults as the chbe-hackathon Lambda. */
+function hackathonCap(name, fallback) {
+  const n = Math.floor(Number(process.env[name]));
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+const HACKATHON_CAPACITY = {
+  first: hackathonCap("HACKATHON_CAP_FIRST", 40),
+  "2nd": hackathonCap("HACKATHON_CAP_SECOND", 20),
+  "3rd": hackathonCap("HACKATHON_CAP_THIRD", 20),
+  "4th": hackathonCap("HACKATHON_CAP_FOURTH", 20),
+};
+const HACKATHON_SES_FROM = process.env.HACKATHON_SES_FROM || "UBC CHBE Hackathon <hackathon@ubcchbecouncil.com>";
 const SES_FROM = process.env.SES_FROM || "UBC CHBE Council Notifications <notifications@ubcchbecouncil.com>";
 const ORDERS_SES_FROM = process.env.ORDERS_SES_FROM || "CHBE Orders <orders@ubcchbecouncil.com>";
 const EMAIL_QUEUE_URL = process.env.EMAIL_QUEUE_URL || "";
@@ -1283,7 +1300,7 @@ async function handleListHackathon(_event, user) {
     ExclusiveStartKey = page.LastEvaluatedKey;
   } while (ExclusiveStartKey);
   participants.sort((a, b) => (Number(a.participantId) || 0) - (Number(b.participantId) || 0));
-  return json(200, { participants });
+  return json(200, { participants, capacity: HACKATHON_CAPACITY });
 }
 
 async function handleUpdateHackathon(body, user) {
@@ -1349,6 +1366,180 @@ async function handleUpdateHackathon(body, user) {
 
   await recordAudit("hackathon.participant.update", user, { userSub, fields: Object.keys(updates) });
   return json(200, { ok: true, participant: result.Attributes });
+}
+
+/** Atomically reserve `count` consecutive participant IDs; returns the first one. */
+async function allocateHackathonIds(track, count) {
+  const first = track === "first";
+  const res = await ddb.send(new UpdateCommand({
+    TableName: HACKATHON_TABLE,
+    Key: { userSub: first ? HACKATHON_COUNTER_FIRST : HACKATHON_COUNTER_UPPER },
+    UpdateExpression: "SET seq = if_not_exists(seq, :start) + :step",
+    ExpressionAttributeValues: {
+      ":start": (first ? HACKATHON_ID_FIRST_START : HACKATHON_ID_UPPER_START) - 1,
+      ":step": count,
+    },
+    ReturnValues: "UPDATED_NEW",
+  }));
+  return Number(res.Attributes?.seq) - count + 1;
+}
+
+function hackathonEscape(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+/** "You've been registered from the waitlist" — same branding as the signup emails. */
+function buildWaitlistPromotedEmailHtml({ name, participantId }) {
+  const participantUrl = `${SITE_URL}/hackathon/participant`;
+  const contactUrl = `${SITE_URL}/contact?topic=hackathon`;
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light" />
+  <title>CHBE Hackathon registration</title>
+</head>
+<body style="margin:0;padding:0;background-color:#fdf9ef;-webkit-text-size-adjust:100%;">
+  <div style="display:none;max-height:0;overflow:hidden;mso-hide:all;">A spot opened up. You're now registered for the CHBE Hackathon.</div>
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color:#fdf9ef;">
+    <tr>
+      <td align="center" style="padding:32px 16px;">
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width:560px;background-color:#ffffff;border:1px solid rgba(58,75,74,0.15);">
+          <tr>
+            <td align="center" style="background-color:#3a4b4a;padding:28px 24px 24px;">
+              <a href="${SITE_URL}" target="_blank" rel="noopener" style="text-decoration:none;">
+                <img src="${SITE_URL}/logos/logo-text-white.png" alt="CHBE" width="168" style="display:block;width:168px;max-width:70%;height:auto;border:0;" />
+              </a>
+              <p style="margin:14px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:rgba(253,249,239,0.65);">UBC CHBE Council</p>
+            </td>
+          </tr>
+          <tr><td style="height:4px;background-color:#72a691;font-size:0;line-height:0;">&nbsp;</td></tr>
+          <tr>
+            <td style="padding:36px 32px 8px;font-family:Arial,Helvetica,sans-serif;color:#3a4b4a;">
+              <h1 style="margin:0 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:26px;font-weight:700;line-height:1.25;color:#3a4b4a;">You're registered!</h1>
+              <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:rgba(58,75,74,0.8);">
+                Hi ${hackathonEscape(name || "there")}, good news: a spot opened up and you have been registered from the waitlist for the <strong>CHBE Hackathon</strong>.
+              </p>
+              <p style="margin:0 0 6px;font-size:13px;color:rgba(58,75,74,0.65);">Your participant ID</p>
+              <p style="margin:0 0 20px;font-family:Georgia,'Times New Roman',serif;font-size:30px;font-weight:700;color:#4a8550;">#${hackathonEscape(String(participantId))}</p>
+              <p style="margin:0 0 18px;font-size:14px;line-height:1.7;color:rgba(58,75,74,0.8);">
+                You can access the hackathon participant portal any time to view your info and, later, submission instructions.
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:0 32px 28px;font-family:Arial,Helvetica,sans-serif;color:#3a4b4a;">
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td style="background-color:#3a4b4a;">
+                    <a href="${participantUrl}" target="_blank" rel="noopener" style="display:inline-block;padding:14px 22px;font-family:Arial,Helvetica,sans-serif;font-size:12px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:#fdf9ef;text-decoration:none;">Open participant portal</a>
+                  </td>
+                </tr>
+              </table>
+              <p style="margin:18px 0 0;font-size:14px;line-height:1.6;color:rgba(58,75,74,0.8);">
+                Please keep an eye out for any announcements in your inbox.
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="background-color:#f7f3e8;border-top:1px solid rgba(58,75,74,0.12);padding:20px 32px;">
+              <p style="margin:0 0 6px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.5;color:rgba(58,75,74,0.65);">UBC Chemical &amp; Biological Engineering Student Council</p>
+              <p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.5;">
+                Questions? <a href="${contactUrl}" target="_blank" rel="noopener" style="color:#4a8550;text-decoration:underline;">Contact us</a>
+                · <a href="${SITE_URL}" target="_blank" rel="noopener" style="color:#4a8550;text-decoration:underline;">ubcchbecouncil.com</a>
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
+/**
+ * Move a waitlisted participant to registered and assign participant ID(s).
+ * A first-year moves together with their waitlisted partner (two consecutive IDs, lead first).
+ */
+async function handleMoveHackathonWaitlist(body, user) {
+  requireGroup(user, "hackathon");
+  const userSub = String(body.userSub || "").trim();
+  if (!userSub || HACKATHON_COUNTER_KEYS.has(userSub)) throw bad("A valid participant is required.");
+
+  const getItem = async (sub) =>
+    (await ddb.send(new GetCommand({ TableName: HACKATHON_TABLE, Key: { userSub: sub } }))).Item || null;
+  const item = await getItem(userSub);
+  if (!item) throw Object.assign(new Error("Participant not found."), { status: 404 });
+  if (item.waitlisted !== true) throw Object.assign(new Error("This participant is already registered."), { status: 409 });
+
+  const partner = item.role === "first-year" && item.teammateSub ? await getItem(item.teammateSub) : null;
+  const movePair = Boolean(partner && partner.waitlisted === true);
+  const now = new Date().toISOString();
+
+  // Lead (whoever filled in the form) gets the first ID so the pair stays in order.
+  const members = movePair
+    ? (partner.isTeamLead === true && item.isTeamLead !== true ? [partner, item] : [item, partner])
+    : [item];
+  const firstId = await allocateHackathonIds(item.role === "first-year" ? "first" : "upper", members.length);
+  const assigned = members.map((member, index) => ({ member, participantId: firstId + index }));
+
+  const updateFor = ({ member, participantId }) => {
+    const mate = assigned.find((entry) => entry.member.userSub !== member.userSub);
+    const values = { ":f": false, ":t": true, ":id": participantId, ":now": now, ":by": user.email || user.sub };
+    let expr = "SET waitlisted = :f, participantId = :id, promotedAt = :now, promotedBy = :by, updatedAt = :now";
+    if (mate) {
+      expr += ", teammateParticipantId = :mateId";
+      values[":mateId"] = mate.participantId;
+    }
+    return {
+      TableName: HACKATHON_TABLE,
+      Key: { userSub: member.userSub },
+      UpdateExpression: expr,
+      ConditionExpression: "waitlisted = :t",
+      ExpressionAttributeValues: values,
+    };
+  };
+
+  try {
+    if (assigned.length === 1) {
+      await ddb.send(new UpdateCommand(updateFor(assigned[0])));
+    } else {
+      await ddb.send(new TransactWriteCommand({ TransactItems: assigned.map((entry) => ({ Update: updateFor(entry) })) }));
+    }
+  } catch (error) {
+    const name = String(error?.name || error?.message || "");
+    if (name.includes("ConditionalCheckFailed") || name.includes("TransactionCanceled")) {
+      throw Object.assign(new Error("Someone already moved this signup. Reload the waitlist."), { status: 409 });
+    }
+    throw error;
+  }
+
+  let emailed = false;
+  try {
+    await enqueueEmails(assigned
+      .filter(({ member }) => String(member.email || "").includes("@"))
+      .map(({ member, participantId }) => emailJob({
+        to: member.email,
+        subject: `You're registered from the waitlist — CHBE Hackathon (ID #${participantId})`,
+        html: buildWaitlistPromotedEmailHtml({ name: member.name, participantId }),
+        source: HACKATHON_SES_FROM,
+      })));
+    emailed = true;
+  } catch (error) {
+    console.error("Waitlist promotion email failed", error);
+  }
+
+  await recordAudit("hackathon.waitlist.move", user, {
+    moved: assigned.map(({ member, participantId }) => ({ userSub: member.userSub, email: member.email, participantId })),
+    emailed,
+  });
+  return json(200, {
+    ok: true,
+    emailed,
+    moved: assigned.map(({ member, participantId }) => ({ userSub: member.userSub, email: member.email, name: member.name, participantId })),
+  });
 }
 
 async function handleDeleteHackathon(body, user) {
@@ -1426,6 +1617,7 @@ export async function handler(event) {
     if (body.action === "updateOrderStatus") return await handleUpdateOrderStatus(body, user);
     if (body.action === "updateHackathonParticipant") return await handleUpdateHackathon(body, user);
     if (body.action === "deleteHackathonParticipant") return await handleDeleteHackathon(body, user);
+    if (body.action === "moveHackathonWaitlist") return await handleMoveHackathonWaitlist(body, user);
     return json(400, { error: "Unknown action." });
   } catch (error) {
     const status = error?.status || 500;

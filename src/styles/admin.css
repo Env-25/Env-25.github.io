@@ -171,3 +171,9 @@
   .admin-user { grid-template-columns:1fr; gap:.5rem; }
   .admin-image-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
+.admin-capacity-row { display:flex; flex-wrap:wrap; gap:.5rem; margin:1rem 0 0; }
+.admin-capacity { border:1px solid rgba(58,75,74,.2); background:#fff; padding:.45rem .7rem; color:var(--clr-dark-teal); font:.75rem "Telegraf",sans-serif; }
+.admin-capacity--full { border-color:#b64040; background:#fff0f0; color:#8d2525; }
+.admin-button--small { min-height:34px; padding:.45rem .75rem; white-space:nowrap; background:#3a4b4a; color:#fdf9ef; }
+.admin-button:disabled { opacity:.55; cursor:wait; }
+.admin-capacity-row + .admin-toolbar ~ .admin-table-wrap td a { word-break:break-all; }
