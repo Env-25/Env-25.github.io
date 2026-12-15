@@ -4,7 +4,7 @@
  * All write actions require a valid Cognito ID token (Bearer).
  *
  * GET  ?me=1                                   → current user's participant record (or null)
- * GET  ?status=1                               → { signupEnabled }
+ * GET  ?status=1                               → { signupEnabled, spots:{ firstYearTeams, upperYear } }
  * POST { action:"validate-partner", ... }      → check a first-year partner is eligible (no write)
  * POST { action:"register-first-year", ... }   → register a 2-person first-year team
  * POST { action:"register-upper-year", ... }   → register an upper-year participant
@@ -17,6 +17,7 @@ import {
   DynamoDBDocumentClient,
   GetCommand,
   PutCommand,
+  ScanCommand,
   UpdateCommand,
   TransactWriteCommand,
 } from "@aws-sdk/lib-dynamodb";
@@ -50,6 +51,22 @@ const COUNTER_KEY_UPPER = "__ID_COUNTER_UPPER__";
 const COUNTER_KEY_FIRST = "__ID_COUNTER_FIRST__";
 const PARTICIPANT_ID_UPPER_START = 1001;
 const PARTICIPANT_ID_FIRST_START = 2001;
+const COUNTER_KEYS = new Set([COUNTER_KEY_UPPER, COUNTER_KEY_FIRST, "__TEAM_COUNTER__"]);
+
+/**
+ * Capacity per pool (individual participants). First years count 2 per signup.
+ * 5th year / "other" share the 4th-year pool. Anyone past capacity is waitlisted.
+ */
+function capFromEnv(name, fallback) {
+  const n = Math.floor(Number(process.env[name]));
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+const CAPACITY = {
+  first: capFromEnv("HACKATHON_CAP_FIRST", 40),
+  "2nd": capFromEnv("HACKATHON_CAP_SECOND", 20),
+  "3rd": capFromEnv("HACKATHON_CAP_THIRD", 20),
+  "4th": capFromEnv("HACKATHON_CAP_FOURTH", 20),
+};
 
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({ region: REGION }), {
   marshallOptions: { removeUndefinedValues: true },
@@ -139,8 +156,33 @@ function escapeHtml(s) {
     .replace(/"/g, "&quot;");
 }
 
-/** Registration confirmation email — matches the site's email template/branding. */
-function buildRegistrationEmailHtml({ name, participantId }) {
+function registeredBodyHtml(name, participantId) {
+  return `              <h1 style="margin:0 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:26px;font-weight:700;line-height:1.25;color:#3a4b4a;">You're registered!</h1>
+              <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:rgba(58,75,74,0.8);">
+                Hi ${escapeHtml(name || "there")}, you have registered for the <strong>CHBE Hackathon</strong>.
+              </p>
+              <p style="margin:0 0 6px;font-size:13px;color:rgba(58,75,74,0.65);">Your participant ID</p>
+              <p style="margin:0 0 20px;font-family:Georgia,'Times New Roman',serif;font-size:30px;font-weight:700;color:#4a8550;">#${escapeHtml(String(participantId))}</p>
+              <p style="margin:0 0 18px;font-size:14px;line-height:1.7;color:rgba(58,75,74,0.8);">
+                You can access the hackathon participant portal any time to view your info and, later, submission instructions.
+              </p>`;
+}
+
+function waitlistBodyHtml(name) {
+  return `              <h1 style="margin:0 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:26px;font-weight:700;line-height:1.25;color:#3a4b4a;">You're on the waitlist</h1>
+              <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:rgba(58,75,74,0.8);">
+                Hi ${escapeHtml(name || "there")}, you have been added to the waitlist for the <strong>CHBE Hackathon</strong> because of high registration.
+              </p>
+              <p style="margin:0 0 18px;font-size:14px;line-height:1.7;color:rgba(58,75,74,0.8);">
+                If spots open up, we will assign you to a team automatically and notify you by email. There's nothing else you need to do.
+              </p>
+              <p style="margin:0 0 18px;font-size:14px;line-height:1.7;color:rgba(58,75,74,0.8);">
+                You can check your status any time on the hackathon participant portal.
+              </p>`;
+}
+
+/** Registration / waitlist email — matches the site's email template/branding. */
+function buildRegistrationEmailHtml({ name, participantId, waitlisted = false }) {
   const participantUrl = `${SITE_URL}/hackathon/participant`;
   const contactUrl = `${SITE_URL}/contact?topic=hackathon`;
   return `<!DOCTYPE html>
@@ -149,10 +191,10 @@ function buildRegistrationEmailHtml({ name, participantId }) {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="light" />
-  <title>CHBE Hackathon registration</title>
+  <title>${waitlisted ? "CHBE Hackathon waitlist" : "CHBE Hackathon registration"}</title>
 </head>
 <body style="margin:0;padding:0;background-color:#fdf9ef;-webkit-text-size-adjust:100%;">
-  <div style="display:none;max-height:0;overflow:hidden;mso-hide:all;">You're registered for the CHBE Hackathon.</div>
+  <div style="display:none;max-height:0;overflow:hidden;mso-hide:all;">${waitlisted ? "You've been added to the CHBE Hackathon waitlist." : "You're registered for the CHBE Hackathon."}</div>
   <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color:#fdf9ef;">
     <tr>
       <td align="center" style="padding:32px 16px;">
@@ -168,15 +210,7 @@ function buildRegistrationEmailHtml({ name, participantId }) {
           <tr><td style="height:4px;background-color:#72a691;font-size:0;line-height:0;">&nbsp;</td></tr>
           <tr>
             <td style="padding:36px 32px 8px;font-family:Arial,Helvetica,sans-serif;color:#3a4b4a;">
-              <h1 style="margin:0 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:26px;font-weight:700;line-height:1.25;color:#3a4b4a;">You're registered!</h1>
-              <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:rgba(58,75,74,0.8);">
-                Hi ${escapeHtml(name || "there")}, you have registered for the <strong>CHBE Hackathon</strong>.
-              </p>
-              <p style="margin:0 0 6px;font-size:13px;color:rgba(58,75,74,0.65);">Your participant ID</p>
-              <p style="margin:0 0 20px;font-family:Georgia,'Times New Roman',serif;font-size:30px;font-weight:700;color:#4a8550;">#${escapeHtml(String(participantId))}</p>
-              <p style="margin:0 0 18px;font-size:14px;line-height:1.7;color:rgba(58,75,74,0.8);">
-                You can access the hackathon participant portal any time to view your info and, later, submission instructions.
-              </p>
+${waitlisted ? waitlistBodyHtml(name) : registeredBodyHtml(name, participantId)}
             </td>
           </tr>
           <tr>
@@ -221,10 +255,13 @@ async function sendRegistrationEmails(recipients) {
       .filter((r) => looksLikeEmail(r?.email) && Number.isFinite(Number(r.participantId)))
       .map(async (r) => {
         const participantId = Number(r.participantId);
+        const waitlisted = r.waitlisted === true;
         const job = {
           to: String(r.email).trim().toLowerCase(),
-          subject: `You're registered — CHBE Hackathon (ID #${participantId})`,
-          html: buildRegistrationEmailHtml({ name: r.name, participantId }),
+          subject: waitlisted
+            ? "You're on the waitlist — CHBE Hackathon"
+            : `You're registered — CHBE Hackathon (ID #${participantId})`,
+          html: buildRegistrationEmailHtml({ name: r.name, participantId, waitlisted }),
           source: SES_FROM,
         };
         if (Buffer.byteLength(JSON.stringify(job), "utf8") > 250 * 1024) {
@@ -280,6 +317,52 @@ async function getParticipant(userSub) {
   return res.Item || null;
 }
 
+/** Which capacity pool a participant record (or signup) belongs to. */
+function poolFor(role, academicYear) {
+  if (role === "first-year") return "first";
+  if (academicYear === "2nd" || academicYear === "3rd") return academicYear;
+  return "4th"; // 4th, 5th and "other"
+}
+
+/** Count confirmed (non-waitlisted) participants per pool. Table is small; a scan is fine. */
+async function countConfirmed() {
+  const counts = { first: 0, "2nd": 0, "3rd": 0, "4th": 0 };
+  let ExclusiveStartKey;
+  do {
+    const page = await ddb.send(
+      new ScanCommand({
+        TableName: TABLE,
+        ProjectionExpression: "userSub, #role, academicYear, waitlisted",
+        ExpressionAttributeNames: { "#role": "role" },
+        ExclusiveStartKey,
+      })
+    );
+    for (const item of page.Items || []) {
+      if (COUNTER_KEYS.has(String(item.userSub || ""))) continue;
+      if (item.waitlisted === true) continue;
+      counts[poolFor(item.role, item.academicYear)] += 1;
+    }
+    ExclusiveStartKey = page.LastEvaluatedKey;
+  } while (ExclusiveStartKey);
+  return counts;
+}
+
+/** Public availability: first-year team (pair) spots and combined upper-year spots. */
+async function publicSpots() {
+  const counts = await countConfirmed();
+  const left = (pool) => Math.max(0, CAPACITY[pool] - counts[pool]);
+  return {
+    firstYearTeams: Math.floor(left("first") / 2),
+    upperYear: left("2nd") + left("3rd") + left("4th"),
+  };
+}
+
+/** True when `needed` more people fit in the pool. */
+async function hasRoom(pool, needed) {
+  const counts = await countConfirmed();
+  return counts[pool] + needed <= CAPACITY[pool];
+}
+
 /**
  * Atomically allocate the next participant ID for a track.
  * @param {"upper"|"first"} track
@@ -309,8 +392,10 @@ async function allocateParticipantIds(track, count = 1) {
 /** Public shape returned to the browser for a participant record. */
 function publicParticipant(item) {
   if (!item) return null;
+  // Waitlisted users never see an ID (it would hint at their waitlist position).
+  const waitlisted = item.waitlisted === true;
   return {
-    participantId: Number(item.participantId),
+    participantId: waitlisted ? null : Number(item.participantId),
     role: item.role,
     name: item.name || "",
     email: item.email || "",
@@ -318,18 +403,29 @@ function publicParticipant(item) {
     academicYear: item.academicYear || "",
     academicYearOther: item.academicYearOther || "",
     isTeamLead: item.isTeamLead === true,
+    waitlisted,
     teammate: item.teammateSub
       ? {
           name: item.teammateName || "",
           email: item.teammateEmail || "",
           studentNumber: item.teammateStudentNumber || "",
-          participantId: item.teammateParticipantId
-            ? Number(item.teammateParticipantId)
-            : null,
+          participantId:
+            !waitlisted && item.teammateParticipantId
+              ? Number(item.teammateParticipantId)
+              : null,
         }
       : null,
     createdAt: item.createdAt || "",
   };
+}
+
+function alreadyRegistered(existing) {
+  return json(409, {
+    error: existing.waitlisted
+      ? "You are already on the waitlist."
+      : `You have already signed up (participant ID #${existing.participantId}).`,
+    code: "ALREADY_REGISTERED",
+  });
 }
 
 async function handleMe(user) {
@@ -379,7 +475,9 @@ async function checkPartner(user, partnerEmail) {
     return {
       ok: false,
       status: 409,
-      error: `Your partner is already registered (participant ID #${partnerRecord.participantId}).`,
+      error: partnerRecord.waitlisted
+        ? "Your partner is already on the waitlist."
+        : `Your partner is already registered (participant ID #${partnerRecord.participantId}).`,
     };
   }
 
@@ -391,12 +489,7 @@ async function handleValidatePartner(event, user) {
   const partnerEmail = String(body.partnerEmail || "").trim().toLowerCase();
 
   const existing = await getParticipant(user.sub);
-  if (existing) {
-    return json(409, {
-      error: `You have already signed up (participant ID #${existing.participantId}).`,
-      code: "ALREADY_REGISTERED",
-    });
-  }
+  if (existing) return alreadyRegistered(existing);
 
   const check = await checkPartner(user, partnerEmail);
   if (!check.ok) {
@@ -435,18 +528,16 @@ async function handleRegisterFirstYear(event, user) {
   }
 
   const existing = await getParticipant(user.sub);
-  if (existing) {
-    return json(409, {
-      error: `You have already signed up (participant ID #${existing.participantId}).`,
-      code: "ALREADY_REGISTERED",
-    });
-  }
+  if (existing) return alreadyRegistered(existing);
 
   const check = await checkPartner(user, partnerEmail);
   if (!check.ok) {
     return json(check.status, { error: check.error, code: "PARTNER_INVALID" });
   }
   const partner = check.partner;
+
+  // Each first-year signup takes 2 spots; the pair is waitlisted together if full.
+  const waitlisted = !(await hasRoom("first", 2));
 
   // Reserve two consecutive first-year IDs (e.g. 2001 + 2002 = same pair).
   const leadId = await allocateParticipantIds("first", 2);
@@ -458,6 +549,7 @@ async function handleRegisterFirstYear(event, user) {
     participantId: leadId,
     role: "first-year",
     isTeamLead: true,
+    waitlisted,
     name: user.name,
     email: user.email,
     studentNumber,
@@ -474,6 +566,7 @@ async function handleRegisterFirstYear(event, user) {
     participantId: partnerId,
     role: "first-year",
     isTeamLead: false,
+    waitlisted,
     addedByPartner: true,
     name: partner.name,
     email: partner.email,
@@ -523,15 +616,17 @@ async function handleRegisterFirstYear(event, user) {
 
   try {
     await sendRegistrationEmails([
-      { email: user.email, name: user.name, participantId: leadId },
-      { email: partner.email, name: partner.name, participantId: partnerId },
+      { email: user.email, name: user.name, participantId: leadId, waitlisted },
+      { email: partner.email, name: partner.name, participantId: partnerId, waitlisted },
     ]);
   } catch (err) {
     console.error("First-year confirmation email failed", err);
   }
 
+  if (waitlisted) return json(201, { ok: true, waitlisted: true, role: "first-year" });
   return json(201, {
     ok: true,
+    waitlisted: false,
     participantId: leadId,
     partnerParticipantId: partnerId,
     role: "first-year",
@@ -568,13 +663,9 @@ async function handleRegisterUpperYear(event, user) {
   }
 
   const existing = await getParticipant(user.sub);
-  if (existing) {
-    return json(409, {
-      error: `You have already signed up (participant ID #${existing.participantId}).`,
-      code: "ALREADY_REGISTERED",
-    });
-  }
+  if (existing) return alreadyRegistered(existing);
 
+  const waitlisted = !(await hasRoom(poolFor("upper-year", academicYear), 1));
   const participantId = await allocateParticipantIds("upper", 1);
   const now = new Date().toISOString();
 
@@ -583,6 +674,7 @@ async function handleRegisterUpperYear(event, user) {
     participantId,
     role: "upper-year",
     isTeamLead: true,
+    waitlisted,
     name: user.name,
     email: user.email,
     studentNumber,
@@ -614,13 +706,14 @@ async function handleRegisterUpperYear(event, user) {
 
   try {
     await sendRegistrationEmails([
-      { email: user.email, name: user.name, participantId },
+      { email: user.email, name: user.name, participantId, waitlisted },
     ]);
   } catch (err) {
     console.error("Upper-year confirmation email failed", err);
   }
 
-  return json(201, { ok: true, participantId, role: "upper-year" });
+  if (waitlisted) return json(201, { ok: true, waitlisted: true, role: "upper-year" });
+  return json(201, { ok: true, waitlisted: false, participantId, role: "upper-year" });
 }
 
 export async function handler(event) {
@@ -636,7 +729,13 @@ export async function handler(event) {
     const qs = event.queryStringParameters || {};
 
     if (method === "GET" && (qs.status === "1" || qs.status === "true")) {
-      return json(200, { signupEnabled: SIGNUP_ENABLED });
+      let spots = null;
+      try {
+        spots = await publicSpots();
+      } catch (err) {
+        console.error("Spot count failed", err);
+      }
+      return json(200, { signupEnabled: SIGNUP_ENABLED, spots });
     }
 
     if (method === "GET" && (qs.me === "1" || qs.me === "true")) {

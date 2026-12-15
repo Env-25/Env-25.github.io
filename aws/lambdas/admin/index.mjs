@@ -855,18 +855,19 @@ async function subscribedRecipients(audiences) {
   return [...recipients];
 }
 
-/** Every registered hackathon participant's email (skips the team-number counter row). */
+/** Every confirmed hackathon participant's email (skips counter rows and the waitlist). */
 async function hackathonRecipients() {
   const recipients = new Set();
   let ExclusiveStartKey;
   do {
     const page = await ddb.send(new ScanCommand({
       TableName: HACKATHON_TABLE,
-      ProjectionExpression: "userSub, email",
+      ProjectionExpression: "userSub, email, waitlisted",
       ExclusiveStartKey,
     }));
     for (const item of page.Items || []) {
       if (HACKATHON_COUNTER_KEYS.has(String(item.userSub || ""))) continue;
+      if (item.waitlisted === true) continue;
       const email = String(item.email || "").trim().toLowerCase();
       if (email) recipients.add(email);
     }
@@ -1326,6 +1327,12 @@ async function handleUpdateHackathon(body, user) {
     names["#teammateParticipantId"] = "teammateParticipantId";
     values[":teammateParticipantId"] = teammateParticipantId;
     sets.push("#teammateParticipantId = :teammateParticipantId");
+  }
+
+  if ("waitlisted" in updates) {
+    names["#waitlisted"] = "waitlisted";
+    values[":waitlisted"] = updates.waitlisted === true || updates.waitlisted === "true";
+    sets.push("#waitlisted = :waitlisted");
   }
 
   if (sets.length === 1) throw bad("No changes to save.");

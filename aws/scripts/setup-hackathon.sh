@@ -92,6 +92,7 @@ cat > "$POLICY_JSON" <<EOF
         "dynamodb:PutItem",
         "dynamodb:UpdateItem",
         "dynamodb:Query",
+        "dynamodb:Scan",
         "dynamodb:TransactWriteItems",
         "dynamodb:DescribeTable"
       ],

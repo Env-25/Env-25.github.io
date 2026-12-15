@@ -36,7 +36,7 @@ import "../../../styles/hackathon.css";
 
       <!-- Success -->
       <div id="success" class="auth-status-panel" hidden>
-        <h2>You're registered!</h2>
+        <h2 id="successTitle">You're registered!</h2>
         <p id="successMsg">Your team is confirmed.</p>
         <a class="form-submit" href="/hackathon/participant" style="text-decoration:none;">Go to participant page</a>
       </div>
@@ -107,6 +107,7 @@ import "../../../styles/hackathon.css";
   const already = document.getElementById("already")!;
   const success = document.getElementById("success")!;
   const successMsg = document.getElementById("successMsg")!;
+  const successTitle = document.getElementById("successTitle")!;
   const formWrap = document.getElementById("formWrap")!;
   const form = document.getElementById("firstYearForm") as HTMLFormElement;
 
@@ -202,7 +203,12 @@ import "../../../styles/hackathon.css";
         partnerEmail: email,
       });
       formWrap.hidden = true;
-      successMsg.textContent = `You're registered — your participant ID is #${res.participantId}. Your partner's ID is #${res.partnerParticipantId}.`;
+      if (res.waitlisted) {
+        successTitle.textContent = "You're on the waitlist";
+        successMsg.textContent = "You and your partner have been added to the waitlist because of high registration. We'll assign you to a team automatically if spots open up and notify you by email.";
+      } else {
+        successMsg.textContent = `You're registered — your participant ID is #${res.participantId}. Your partner's ID is #${res.partnerParticipantId}.`;
+      }
       success.hidden = false;
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (e: any) {

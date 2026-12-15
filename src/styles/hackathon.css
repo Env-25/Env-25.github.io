@@ -102,6 +102,36 @@
   margin-bottom: 1.75rem;
   flex: 1;
 }
+.hack-spots {
+  align-self: flex-start;
+  margin-bottom: 0.9rem;
+  padding: 0.3rem 0.7rem;
+  font-family: "Telegraf", sans-serif;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--clr-forest);
+  background: rgba(74, 133, 80, 0.1);
+  border: 1px solid rgba(74, 133, 80, 0.3);
+}
+.hack-spots-approx {
+  font-family: Arial, Helvetica, sans-serif;
+  margin-right: 0.1em;
+}
+.hack-spots--full {
+  color: rgba(58, 75, 74, 0.75);
+  background: rgba(58, 75, 74, 0.06);
+  border-color: rgba(58, 75, 74, 0.2);
+}
+.hack-limited {
+  text-align: center;
+  margin: 0 auto 1.25rem;
+  font-family: "Telegraf", sans-serif;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--clr-forest);
+}
 .hack-track-card .form-submit {
   align-self: stretch;
   text-decoration: none;

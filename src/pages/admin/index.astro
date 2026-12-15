@@ -65,6 +65,7 @@ import "../../styles/admin.css";
     teammateEmail?: string;
     teammateStudentNumber?: string;
     teammateParticipantId?: number;
+    waitlisted?: boolean;
     createdAt?: string;
     updatedAt?: string;
   };
@@ -1020,6 +1021,7 @@ import "../../styles/admin.css";
               row.teammateEmail,
               row.teammateStudentNumber,
               row.teammateParticipantId,
+              row.waitlisted ? "waitlist" : "",
             ]
               .map((value) => String(value || "").toLowerCase())
               .some((value) => value.includes(q))
@@ -1057,6 +1059,7 @@ import "../../styles/admin.css";
         <h3>Edit participant</h3>
         <p class="admin-modal__copy">${escape(row.email || row.name || row.userSub)}</p>
         <div class="admin-fields">
+          <div class="admin-field"><label for="hkStatus">Status</label><select id="hkStatus"><option value="registered"${row.waitlisted ? "" : " selected"}>Registered</option><option value="waitlist"${row.waitlisted ? " selected" : ""}>Waitlist</option></select></div>
           ${field("hkParticipantId", "Participant ID", String(row.participantId ?? ""), { type: "number" })}
           ${field("hkRole", "Role (first-year / upper-year)", row.role || "")}
           ${field("hkName", "Name", row.name || "")}
@@ -1084,6 +1087,7 @@ import "../../styles/admin.css";
             action: "updateHackathonParticipant",
             userSub: row.userSub,
             updates: {
+              waitlisted: valueOf("hkStatus") === "waitlist",
               participantId: valueOf("hkParticipantId"),
               role: valueOf("hkRole"),
               name: valueOf("hkName"),
@@ -1127,7 +1131,7 @@ import "../../styles/admin.css";
         ? rows
             .map(
               (row) => `<tr>
-            <td class="admin-table__identifier">${escape(String(row.participantId ?? "—"))}</td>
+            <td class="admin-table__identifier">${escape(String(row.participantId ?? "—"))}${row.waitlisted ? " · Waitlist" : ""}</td>
             <td>${escape(row.name || "—")}</td>
             <td>${row.email ? `<a href="mailto:${escape(row.email)}">${escape(row.email)}</a>` : "—"}</td>
             <td>${escape(row.studentNumber || "—")}</td>
@@ -1150,7 +1154,7 @@ import "../../styles/admin.css";
 
       panel().innerHTML = `
         <h2>Hackathon</h2>
-        <p class="admin-panel__intro">Registered hackathon participants from the live database. Edit details or remove a signup if needed.</p>
+        <p class="admin-panel__intro">Registered hackathon participants from the live database. Edit details or remove a signup if needed. Waitlisted signups are marked; set Status to Registered to give them a spot (they don't get hackathon announcements while waitlisted).</p>
         ${note ? message(note) : ""}
         <div class="admin-toolbar">
           <input class="admin-search" id="hackathonSearch" placeholder="Search name, email, participant ID…" value="${escape(query)}">

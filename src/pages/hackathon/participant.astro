@@ -43,7 +43,7 @@ import "../../styles/hackathon.css";
         </p>
 
         <div class="hack-team-badge">
-          <span class="hack-team-label">Your Participant ID</span>
+          <span class="hack-team-label" id="participantLabel">Your Participant ID</span>
           <span class="hack-team-number" id="participantId">—</span>
         </div>
 
@@ -83,6 +83,7 @@ import "../../styles/hackathon.css";
   const loading = document.getElementById("loading")!;
   const content = document.getElementById("content")!;
   const participantIdEl = document.getElementById("participantId")!;
+  const participantLabel = document.getElementById("participantLabel")!;
   const yourInfo = document.getElementById("yourInfo")!;
   const teammateBlock = document.getElementById("teammateBlock")!;
   const teammateInfo = document.getElementById("teammateInfo")!;
@@ -106,13 +107,19 @@ import "../../styles/hackathon.css";
   }
 
   function render(p: HackathonParticipant) {
-    participantIdEl.textContent = String(p.participantId);
+    if (p.waitlisted) {
+      participantLabel.textContent = "Your team";
+      participantIdEl.textContent = "Waitlist";
+    } else {
+      participantIdEl.textContent = String(p.participantId);
+    }
     yourInfo.innerHTML = [
       row("Name", p.name),
       row("Email", p.email),
       row("Student #", p.studentNumber),
       row("Track", p.role === "first-year" ? "First year (pair)" : "Senior year"),
       row("Year", yearLabel(p)),
+      row("Status", p.waitlisted ? "Waitlist — we'll notify you if a spot opens" : "Registered"),
     ].join("");
 
     if (p.teammate) {

@@ -2,6 +2,9 @@
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import "../../styles/auth.css";
 import "../../styles/hackathon.css";
+// Snapshot refreshed every ~6h by the sync workflow (read at build, not per page load).
+import spots from "../../data/hackathon-spots.json";
+
 ---
 <BaseLayout title="CHBE Hackathon — UBC CHBE">
   <section class="auth-hero">
@@ -146,10 +149,14 @@ import "../../styles/hackathon.css";
 
       <!-- Signup tracks -->
       <div id="hackTracks">
+        <p class="hack-limited">Limited spots, sign up soon</p>
         <div class="hack-tracks">
           <div class="hack-track-card">
             <span class="hack-track-eyebrow">Track 1</span>
             <h2 class="hack-track-title">I'm a first year</h2>
+            {spots.firstYearTeams > 0
+              ? <span class="hack-spots"><span class="hack-spots-approx">~</span>{spots.firstYearTeams} team spots left</span>
+              : <span class="hack-spots hack-spots--full">Full · waitlist open</span>}
             <p class="hack-track-desc">
               First years sign up as a team of 2. Find your partner and sign up using the web form.
             </p>
@@ -161,6 +168,9 @@ import "../../styles/hackathon.css";
           <div class="hack-track-card">
             <span class="hack-track-eyebrow">Track 2</span>
             <h2 class="hack-track-title">I'm an upper year</h2>
+            {spots.upperYear > 0
+              ? <span class="hack-spots"><span class="hack-spots-approx">~</span>{spots.upperYear} spots left</span>
+              : <span class="hack-spots hack-spots--full">Full · waitlist open</span>}
             <p class="hack-track-desc">
               For 2nd years and above. Sign up individually using the web form.
             </p>

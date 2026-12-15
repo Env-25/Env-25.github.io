@@ -13,7 +13,8 @@ export type HackathonTeammate = {
 };
 
 export type HackathonParticipant = {
-  participantId: number;
+  /** null while waitlisted (IDs are hidden from waitlisted participants). */
+  participantId: number | null;
   role: "first-year" | "upper-year";
   name: string;
   email: string;
@@ -21,6 +22,7 @@ export type HackathonParticipant = {
   academicYear: string;
   academicYearOther: string;
   isTeamLead: boolean;
+  waitlisted: boolean;
   teammate: HackathonTeammate | null;
   createdAt: string;
 };
@@ -81,8 +83,9 @@ export function registerFirstYear(input: {
   partnerEmail: string;
 }): Promise<{
   ok: boolean;
-  participantId: number;
-  partnerParticipantId: number;
+  waitlisted: boolean;
+  participantId?: number;
+  partnerParticipantId?: number;
   role: string;
 }> {
   return authedFetch("/", {
@@ -95,7 +98,7 @@ export function registerUpperYear(input: {
   studentNumber: string;
   academicYear: string;
   academicYearOther?: string;
-}): Promise<{ ok: boolean; participantId: number; role: string }> {
+}): Promise<{ ok: boolean; waitlisted: boolean; participantId?: number; role: string }> {
   return authedFetch("/", {
     method: "POST",
     body: JSON.stringify({ action: "register-upper-year", ...input }),

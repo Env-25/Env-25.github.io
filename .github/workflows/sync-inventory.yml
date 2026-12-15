@@ -1,4 +1,5 @@
 # Sync DynamoDB inventory quantities → merch.csv / lockers.csv
+# + hackathon spots-left snapshot → src/data/hackathon-spots.json
 # Schedule (UTC): 01:00, 07:00, 13:00, 19:00
 #   = 6pm / 12am / 6am / 12pm America/Vancouver during PDT (UTC-7)
 #
@@ -50,6 +51,8 @@ jobs:
         run: |
           set -euo pipefail
           node aws/scripts/sync-inventory-to-csv.mjs | tee /tmp/sync-out.txt
+          PUBLIC_HACKATHON_API_URL="${{ secrets.PUBLIC_HACKATHON_API_URL }}" \
+            node aws/scripts/sync-hackathon-spots.mjs | tee -a /tmp/sync-out.txt
           if grep -q '^CHANGED=1$' /tmp/sync-out.txt; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
@@ -63,9 +66,9 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/merch/merch.csv public/lockers/lockers.csv
+          git add public/merch/merch.csv public/lockers/lockers.csv src/data/hackathon-spots.json
           git commit -m "$(cat <<'EOF'
-          chore: sync inventory quantities from DynamoDB
+          chore: sync inventory quantities and hackathon spots
 
           EOF
           )"
@@ -107,6 +110,7 @@ jobs:
           PUBLIC_ORDERS_API_URL: ${{ secrets.PUBLIC_ORDERS_API_URL }}
           PUBLIC_ADMIN_API_URL: ${{ secrets.PUBLIC_ADMIN_API_URL }}
           PUBLIC_CONTACT_API_URL: ${{ secrets.PUBLIC_CONTACT_API_URL }}
+          PUBLIC_HACKATHON_API_URL: ${{ secrets.PUBLIC_HACKATHON_API_URL }}
         run: npm run build
 
       - name: Upload Pages artifact
