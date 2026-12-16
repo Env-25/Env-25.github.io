@@ -54,10 +54,10 @@ function hackathonCap(name, fallback) {
   return Number.isFinite(n) && n >= 0 ? n : fallback;
 }
 const HACKATHON_CAPACITY = {
-  first: hackathonCap("HACKATHON_CAP_FIRST", 40),
-  "2nd": hackathonCap("HACKATHON_CAP_SECOND", 20),
-  "3rd": hackathonCap("HACKATHON_CAP_THIRD", 20),
-  "4th": hackathonCap("HACKATHON_CAP_FOURTH", 20),
+  first: hackathonCap("HACKATHON_CAP_FIRST", 48),
+  "2nd": hackathonCap("HACKATHON_CAP_SECOND", 24),
+  "3rd": hackathonCap("HACKATHON_CAP_THIRD", 24),
+  "4th": hackathonCap("HACKATHON_CAP_FOURTH", 24),
 };
 const HACKATHON_SES_FROM = process.env.HACKATHON_SES_FROM || "UBC CHBE Hackathon <hackathon@ubcchbecouncil.com>";
 const SES_FROM = process.env.SES_FROM || "UBC CHBE Council Notifications <notifications@ubcchbecouncil.com>";

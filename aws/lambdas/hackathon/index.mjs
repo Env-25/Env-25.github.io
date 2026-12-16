@@ -62,10 +62,10 @@ function capFromEnv(name, fallback) {
   return Number.isFinite(n) && n >= 0 ? n : fallback;
 }
 const CAPACITY = {
-  first: capFromEnv("HACKATHON_CAP_FIRST", 40),
-  "2nd": capFromEnv("HACKATHON_CAP_SECOND", 20),
-  "3rd": capFromEnv("HACKATHON_CAP_THIRD", 20),
-  "4th": capFromEnv("HACKATHON_CAP_FOURTH", 20),
+  first: capFromEnv("HACKATHON_CAP_FIRST", 48),
+  "2nd": capFromEnv("HACKATHON_CAP_SECOND", 24),
+  "3rd": capFromEnv("HACKATHON_CAP_THIRD", 24),
+  "4th": capFromEnv("HACKATHON_CAP_FOURTH", 24),
 };
 
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({ region: REGION }), {
