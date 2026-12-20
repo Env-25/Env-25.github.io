@@ -6,10 +6,10 @@ import "../../styles/hackathon.css";
 import spots from "../../data/hackathon-spots.json";
 
 const sponsors = [
-  { name: "McKinsey & Company", logo: "/hackathon/sponsors/mckinsey.png" },
-  { name: "Indomie", logo: "/hackathon/sponsors/indomie.png" },
-  { name: "Steve's Poké Bar", logo: "/hackathon/sponsors/steves-poke-bar.png" },
-  { name: "Little Spoon", logo: "/hackathon/sponsors/little-spoon.png" },
+  { name: "McKinsey & Company", logo: "/hackathon/sponsors/mckinsey.png", href: "https://www.linkedin.com/company/mckinsey/home/" },
+  { name: "Indomie", logo: "/hackathon/sponsors/indomie.png", href: "https://www.instagram.com/indomieca" },
+  { name: "Steve's Poké Bar", logo: "/hackathon/sponsors/steves-poke-bar.png", href: "https://www.instagram.com/stevespokebar/" },
+  { name: "Little Spoon", logo: "/hackathon/sponsors/little-spoon.png", href: "https://www.instagram.com/littlespoonsunshine" },
 ];
 
 ---
@@ -201,8 +201,11 @@ const sponsors = [
       </div>
       <ul class="hack-sponsor-grid">
         {sponsors.map((s) => (
-          <li class="hack-sponsor">
-            <img src={s.logo} alt={s.name} loading="lazy" />
+          <li>
+            <a class="hack-sponsor" href={s.href} target="_blank" rel="noopener noreferrer" aria-label={`${s.name} (opens in a new tab)`}>
+              <img src={s.logo} alt={s.name} loading="lazy" />
+              <svg class="hack-sponsor-link" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3h7v7M13 3 4 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </a>
           </li>
         ))}
       </ul>

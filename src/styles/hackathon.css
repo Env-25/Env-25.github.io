@@ -158,6 +158,7 @@
   gap: 1rem;
 }
 .hack-sponsor {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -165,6 +166,30 @@
   padding: 1.1rem;
   background: #fff;
   border: 1.5px solid rgba(58, 75, 74, 0.15);
+  transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+}
+.hack-sponsor:hover,
+.hack-sponsor:focus-visible {
+  border-color: var(--clr-teal);
+  transform: scale(1.05);
+  box-shadow: 0 8px 20px rgba(58, 75, 74, 0.1);
+  z-index: 1;
+}
+.hack-sponsor-link {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  width: 13px;
+  height: 13px;
+  color: rgba(58, 75, 74, 0.35);
+  transition: color 0.2s ease;
+}
+.hack-sponsor:hover .hack-sponsor-link,
+.hack-sponsor:focus-visible .hack-sponsor-link {
+  color: #3a4b4a;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hack-sponsor { transition: none; }
 }
 .hack-sponsor img {
   max-width: 100%;
